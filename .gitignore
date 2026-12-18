@@ -1,0 +1,24 @@
+# Gradle
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# 本机环境
+local.properties
+*.iml
+.idea/
+.cxx/
+.externalNativeBuild/
+captures/
+
+# 产物
+*.apk
+*.aab
+*.ap_
+*.hprof
+*.log
+
+# 系统
+.DS_Store
+Thumbs.db

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ManTing LX Runtime</title>
+</head>
+<body>
+<!--
+  慢听 · 洛雪音乐（LX Music）自定义源 JS 运行时垫片。
+  只负责提供 globalThis.lx 宿主协议（EVENT_NAMES / request / on / send / env / version /
+  currentScriptInfo / utils），脚本本身的执行与网络请求全部经由 Android 侧的
+  ManTingLx 桥（原生 HttpURLConnection）完成，不在页面里渲染任何内容、不允许页面跳转。
+-->
+<script>
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------
+  // 极简 MD5（UTF-8 编码），供 lx.utils.crypto.md5 使用
+  // ------------------------------------------------------------------
+  function md5hex(str) {
+    function safeAdd(x, y) {
+      var lsw = (x & 0xffff) + (y & 0xffff);
+      var msw = (x >> 16) + (y >> 16) + (lsw >> 16);
+      return (msw << 16) | (lsw & 0xffff);
+    }
+    function rol(num, cnt) { return (num << cnt) | (num >>> (32 - cnt)); }
+    function cmn(q, a, b, x, s, t) { return safeAdd(rol(safeAdd(safeAdd(a, q), safeAdd(x, t)), s), b); }
+    function ff(a, b, c, d, x, s, t) { return cmn((b & c) | (~b & d), a, b, x, s, t); }
+    function gg(a, b, c, d, x, s, t) { return cmn((b & d) | (c & ~d), a, b, x, s, t); }
+    function hh(a, b, c, d, x, s, t) { return cmn(b ^ c ^ d, a, b, x, s, t); }
+    function ii(a, b, c, d, x, s, t) { return cmn(c ^ (b | ~d), a, b, x, s, t); }
+    function cycle(x, k) {
+      var a = x[0], b = x[1], c = x[2], d = x[3];
+      a = ff(a, b, c, d, k[0], 7, -680876936); d = ff(d, a, b, c, k[1], 12, -389564586);
+      c = ff(c, d, a, b, k[2], 17, 606105819); b = ff(b, c, d, a, k[3], 22, -1044525330);
+      a = ff(a, b, c, d, k[4], 7, -176418897); d = ff(d, a, b, c, k[5], 12, 1200080426);
+      c = ff(c, d, a, b, k[6], 17, -1473231341); b = ff(b, c, d, a, k[7], 22, -45705983);
+      a = ff(a, b, c, d, k[8], 7, 1770035416); d = ff(d, a, b, c, k[9], 12, -1958414417);
+      c = ff(c, d, a, b, k[10], 17, -42063); b = ff(b, c, d, a, k[11], 22, -1990404162);
+      a = ff(a, b, c, d, k[12], 7, 1804603682); d = ff(d, a, b, c, k[13], 12, -40341101);
+      c = ff(c, d, a, b, k[14], 17, -1502002290); b = ff(b, c, d, a, k[15], 22, 1236535329);
+      a = gg(a, b, c, d, k[1], 5, -165796510); d = gg(d, a, b, c, k[6], 9, -1069501632);
+      c = gg(c, d, a, b, k[11], 14, 643717713); b = gg(b, c, d, a, k[0], 20, -373897302);
+      a = gg(a, b, c, d, k[5], 5, -701558691); d = gg(d, a, b, c, k[10], 9, 38016083);
+      c = gg(c, d, a, b, k[15], 14, -660478335); b = gg(b, c, d, a, k[4], 20, -405537848);
+      a = gg(a, b, c, d, k[9], 5, 568446438); d = gg(d, a, b, c, k[14], 9, -1019803690);
+      c = gg(c, d, a, b, k[3], 14, -187363961); b = gg(b, c, d, a, k[8], 20, 1163531501);
+      a = gg(a, b, c, d, k[13], 5, -1444681467); d = gg(d, a, b, c, k[2], 9, -51403784);
+      c = gg(c, d, a, b, k[7], 14, 1735328473); b = gg(b, c, d, a, k[12], 20, -1926607734);
+      a = hh(a, b, c, d, k[5], 4, -378558); d = hh(d, a, b, c, k[8], 11, -2022574463);
+      c = hh(c, d, a, b, k[11], 16, 1839030562); b = hh(b, c, d, a, k[14], 23, -35309556);
+      a = hh(a, b, c, d, k[1], 4, -1530992060); d = hh(d, a, b, c, k[4], 11, 1272893353);
+      c = hh(c, d, a, b, k[7], 16, -155497632); b = hh(b, c, d, a, k[10], 23, -1094730640);
+      a = hh(a, b, c, d, k[13], 4, 681279174); d = hh(d, a, b, c, k[0], 11, -358537222);
+      c = hh(c, d, a, b, k[3], 16, -722521979); b = hh(b, c, d, a, k[6], 23, 76029189);
+      a = hh(a, b, c, d, k[9], 4, -640364487); d = hh(d, a, b, c, k[12], 11, -421815835);
+      c = hh(c, d, a, b, k[15], 16, 530742520); b = hh(b, c, d, a, k[2], 23, -995338651);
+      a = ii(a, b, c, d, k[0], 6, -198630844); d = ii(d, a, b, c, k[7], 10, 1126891415);
+      c = ii(c, d, a, b, k[14], 15, -1416354905); b = ii(b, c, d, a, k[5], 21, -57434055);
+      a = ii(a, b, c, d, k[12], 6, 1700485571); d = ii(d, a, b, c, k[3], 10, -1894986606);
+      c = ii(c, d, a, b, k[10], 15, -1051523); b = ii(b, c, d, a, k[1], 21, -2054922799);
+      a = ii(a, b, c, d, k[8], 6, 1873313359); d = ii(d, a, b, c, k[15], 10, -30611744);
+      c = ii(c, d, a, b, k[6], 15, -1560198380); b = ii(b, c, d, a, k[13], 21, 1309151649);
+      a = ii(a, b, c, d, k[4], 6, -145523070); d = ii(d, a, b, c, k[11], 10, -1120210379);
+      c = ii(c, d, a, b, k[2], 15, 718787259); b = ii(b, c, d, a, k[9], 21, -343485551);
+      x[0] = safeAdd(a, x[0]); x[1] = safeAdd(b, x[1]); x[2] = safeAdd(c, x[2]); x[3] = safeAdd(d, x[3]);
+    }
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      if (c < 0x80) { bytes.push(c); }
+      else if (c < 0x800) { bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63)); }
+      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+        var c2 = str.charCodeAt(++i);
+        var cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+        bytes.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+      } else {
+        bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      }
+    }
+    var words = [];
+    var bitLen = bytes.length * 8;
+    for (var j = 0; j < bytes.length; j++) words[j >> 2] |= bytes[j] << ((j % 4) * 8);
+    words[bitLen >> 5] |= 0x80 << (bitLen % 32);
+    var total = (((bitLen + 64) >>> 9) << 4) + 16;
+    for (var z = 0; z < total; z++) { if (typeof words[z] !== 'number') words[z] = 0; }
+    words[total - 2] = bitLen;
+    var state = [1732584193, -271733879, -1732584194, 271733878];
+    for (var b = 0; b < total; b += 16) cycle(state, words.slice(b, b + 16));
+    var hex = '0123456789abcdef';
+    var out = '';
+    for (var s = 0; s < 4; s++) {
+      for (var k = 0; k < 4; k++) {
+        var v = (state[s] >> (k * 8)) & 255;
+        out += hex.charAt((v >> 4) & 15) + hex.charAt(v & 15);
+      }
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------
+  // globalThis.lx 宿主协议
+  // ------------------------------------------------------------------
+  var EVENT_NAMES = { request: 'request', inited: 'inited', updateAlert: 'updateAlert' };
+  var handlers = {};
+  var scriptInfo = {};
+
+  function nativeCall(name, args) {
+    if (typeof ManTingLx === 'undefined' || ManTingLx === null) return null;
+    try { return ManTingLx[name].apply(ManTingLx, args); } catch (e) { return null; }
+  }
+
+  var lx = {
+    EVENT_NAMES: EVENT_NAMES,
+    env: 'mobile',
+    version: '2.0.0',
+    currentScriptInfo: scriptInfo,
+    on: function (eventName, handler) {
+      if (typeof handler === 'function') handlers[eventName] = handler;
+    },
+    send: function (eventName, data) {
+      if (eventName === EVENT_NAMES.inited) {
+        window.__lxInited = data || {};
+        nativeCall('notifyInited', [JSON.stringify(window.__lxInited)]);
+      }
+      // updateAlert 等事件直接忽略，不弹任何原生界面
+    },
+    request: function (url, options, callback) {
+      if (typeof options === 'function') { callback = options; options = {}; }
+      options = options || {};
+      var cb = typeof callback === 'function' ? callback : function () {};
+      var payload = { method: options.method || 'GET', headers: options.headers || {}, timeout: options.timeout || 8000 };
+      if (options.body !== undefined && options.body !== null) payload.body = options.body;
+      if (options.form !== undefined && options.form !== null) {
+        payload.body = options.form;
+        payload.contentType = 'application/x-www-form-urlencoded';
+      }
+      var raw = nativeCall('http', [String(url), JSON.stringify(payload)]);
+      var res;
+      try { res = JSON.parse(raw || ''); } catch (e) { res = { error: '原生网络桥不可用' }; }
+      if (res.error) { cb(new Error(res.error), null, null); return; }
+      var resp = { statusCode: res.statusCode, statusMessage: '', headers: res.headers || {}, body: res.body || '' };
+      if (res.statusCode >= 200 && res.statusCode < 300) cb(null, resp, resp.body);
+      else cb(new Error('HTTP ' + res.statusCode), resp, resp.body);
+    },
+    utils: {
+      crypto: {
+        md5: function (str) { return md5hex(String(str)); },
+        randomBytes: function (size) {
+          var n = Math.max(1, size | 0);
+          var out = '';
+          for (var i = 0; i < n; i++) out += Math.floor(Math.random() * 256).toString(16).replace(/^([0-9a-f])$/, '0$1');
+          return out;
+        },
+        aesEncrypt: function () { throw new Error('慢听：lx.utils.crypto.aesEncrypt 暂不支持'); },
+        aesDecrypt: function () { throw new Error('慢听：lx.utils.crypto.aesDecrypt 暂不支持'); },
+        rsaEncrypt: function () { throw new Error('慢听：lx.utils.crypto.rsaEncrypt 暂不支持'); }
+      },
+      buffer: {
+        from: function (data, encoding) {
+          var s = String(data);
+          var bytes = [];
+          if (String(encoding || '').toLowerCase() === 'hex') {
+            for (var i = 0; i + 1 < s.length; i += 2) bytes.push(parseInt(s.substr(i, 2), 16));
+          } else if (String(encoding || '').toLowerCase() === 'base64') {
+            var bin = atob(s);
+            for (var j = 0; j < bin.length; j++) bytes.push(bin.charCodeAt(j));
+          } else {
+            for (var k = 0; k < s.length; k++) bytes.push(s.charCodeAt(k) & 255);
+          }
+          return { type: 'Buffer', data: bytes, length: bytes.length,
+            toString: function (enc) {
+              if (String(enc || '').toLowerCase() === 'hex') return bytes.map(function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+              if (String(enc || '').toLowerCase() === 'base64') return btoa(String.fromCharCode.apply(null, bytes));
+              return bytes.map(function (b) { return String.fromCharCode(b); }).join('');
+            } };
+        }
+      },
+      zlib: {
+        inflate: function () { throw new Error('慢听：lx.utils.zlib.inflate 暂不支持'); },
+        deflate: function () { throw new Error('慢听：lx.utils.zlib.deflate 暂不支持'); }
+      }
+    }
+  };
+
+  // 暴露到全局作用域，供自定义源脚本以 globalThis.lx 访问
+  globalThis.lx = lx;
+  if (typeof window !== 'undefined') window.lx = lx;
+
+  window.__mtSetInfo = function (infoJson) {
+    try {
+      var info = JSON.parse(infoJson);
+      Object.keys(info).forEach(function (k) { scriptInfo[k] = info[k]; });
+    } catch (e) { /* ignore */ }
+  };
+
+  // 在全局作用域中执行自定义源脚本（间接 eval），返回 {ok, error, inited}
+  window.__mtEval = function (code) {
+    window.__lxInited = null;
+    handlers = {};
+    try {
+      (0, eval)(code);
+      return JSON.stringify({ ok: true, inited: window.__lxInited || null });
+    } catch (e) {
+      return JSON.stringify({ ok: false, error: String((e && (e.stack || e.message)) || e), inited: window.__lxInited || null });
+    }
+  };
+
+  // 调用脚本注册的 request 处理器；结果通过 ManTingLx.onInvokeResult 回传
+  window.__mtInvoke = function (callId, source, action, infoJson) {
+    function finish(ok, data) { nativeCall('onInvokeResult', [callId, !!ok, data == null ? '' : String(data)]); }
+    try {
+      var handler = handlers[EVENT_NAMES.request];
+      if (typeof handler !== 'function') { finish(false, '脚本未注册 request 处理器'); return; }
+      var info = JSON.parse(infoJson);
+      Promise.resolve(handler({ source: source, action: action, info: info })).then(function (res) {
+        var data;
+        if (res === undefined || res === null) data = '';
+        else if (typeof res === 'string') data = res;
+        else if (typeof res === 'object' && typeof res.url === 'string') data = res.url;
+        else data = JSON.stringify(res);
+        finish(true, data);
+      }, function (err) {
+        finish(false, String((err && err.message) || err));
+      });
+    } catch (e) {
+      finish(false, String((e && e.message) || e));
+    }
+  };
+})();
+</script>
+</body>
+</html>

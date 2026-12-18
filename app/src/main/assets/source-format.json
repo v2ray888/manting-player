@@ -1,0 +1,31 @@
+{
+  "name": "我的自定义音源",
+  "description": "说明文字（可选）",
+  "author": "作者（可选）",
+  "version": 1,
+  "type": "template",
+  "search": {
+    "url": "https://api.example.com/search?q={keyword}&page={page}",
+    "method": "GET",
+    "headers": { "Authorization": "Bearer 你的令牌" },
+    "list": "data.list",
+    "fields": {
+      "id": "id",
+      "title": "name",
+      "artist": "artist",
+      "album": "album",
+      "cover": "cover",
+      "durationSec": "duration",
+      "url": "play_url"
+    },
+    "transforms": { "cover": "http://=>https://" }
+  },
+  "detail": {
+    "url": "https://api.example.com/song/{id}",
+    "fields": { "url": "data.url" }
+  },
+  "lyric": {
+    "url": "https://api.example.com/lyric/{id}",
+    "path": "data.lyric"
+  }
+}
